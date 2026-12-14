@@ -16,6 +16,14 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
     __checkct_panic()
 }
 
+/// AArch64 Linux reports the features of the CPU through `getauxval`: model a CPU without
+/// optional features (e.g. for runtime feature detection with the cpufeatures crate).
+#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn getauxval(_kind: core::ffi::c_ulong) -> core::ffi::c_ulong {
+    0
+}
+
 /// The analysis of a path stops when it reaches this function.
 #[unsafe(no_mangle)]
 #[inline(never)]
