@@ -12,6 +12,17 @@ fn serialize() -> MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Add `target` to the targets of the checkct workspace of `lib`.
+fn add_target(lib: &std::path::Path, target: &str) {
+    let path = lib.join("checkct/.cargo/config.toml");
+    let mut config: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+    config["build"]["target"]
+        .as_array_mut()
+        .unwrap()
+        .push(target.into());
+    std::fs::write(path, config.to_string()).unwrap();
+}
+
 fn run(lib: &std::path::Path, args: &[&str]) -> (bool, String) {
     let output = cargo_checkct()
         .arg("run")
@@ -71,10 +82,54 @@ fn vulnerable() {
 #[checkct]
 pub fn checkct_xor() {
     assert!(PublicRng.next_u32() != 0);
+    #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+    assert!(getauxval(16) == 0);
     core::hint::black_box(PrivateRng.next_u64() ^ PublicRng.next_u64());
+}
+
+// Runtime CPU feature detection, as done by the cpufeatures crate through the libc crate
+#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+#[link(name = "c")]
+unsafe extern "C" {
+    safe fn getauxval(kind: core::ffi::c_ulong) -> core::ffi::c_ulong;
+}
+
+// Branches on the flags of the comparison of `saved`, which are saved and restored around
+// the comparison of `clobber`, as LLVM does in carry chains
+#[cfg(target_arch = "aarch64")]
+fn branch_on_saved_flags(saved: u64, clobber: u64) {
+    unsafe {
+        core::arch::asm!(
+            "cmp {saved}, #0",
+            "mrs {flags}, nzcv",
+            "cmp {clobber}, #0",
+            "msr nzcv, {flags}",
+            "b.eq 2f",
+            "nop",
+            "2:",
+            saved = in(reg) saved,
+            clobber = in(reg) clobber,
+            flags = out(reg) _,
+            options(nomem, nostack),
+        );
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+#[checkct]
+pub fn checkct_public_flags() {
+    branch_on_saved_flags(PublicRng.next_u64(), PrivateRng.next_u64());
+}
+
+#[cfg(target_arch = "aarch64")]
+#[checkct]
+pub fn checkct_secret_flags() {
+    branch_on_saved_flags(PrivateRng.next_u64(), PublicRng.next_u64());
 }
 "#
     });
+    // The template configures this target, but does not build it by default
+    add_target(&lib, "aarch64-unknown-linux-gnu");
 
     let (success, stdout) = run(&lib, &[]);
     assert!(!success);
@@ -84,6 +139,8 @@ pub fn checkct_xor() {
         "thumbv7em-none-eabihf",
         "riscv32imac-unknown-none-elf",
         "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-none",
+        "aarch64-unknown-linux-gnu",
     ] {
         let entrypoint_status = |entrypoint: &str| {
             summary
@@ -102,6 +159,18 @@ pub fn checkct_xor() {
             Some("secure"),
             "{target}"
         );
+        if target.starts_with("aarch64") {
+            assert_eq!(
+                entrypoint_status("driver::driver::checkct_public_flags").as_deref(),
+                Some("secure"),
+                "{target}"
+            );
+            assert_eq!(
+                entrypoint_status("driver::driver::checkct_secret_flags").as_deref(),
+                Some("insecure"),
+                "{target}"
+            );
+        }
     }
 }
 

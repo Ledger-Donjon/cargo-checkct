@@ -7,7 +7,7 @@ It does so by leveraging [binsec](https://github.com/binsec/binsec), which is de
 There are, however, a number of limitations to have in mind if you plan on using cargo-checkct, most notably:
 
 - As currently designed, cargo-checkct focuses exclusively on `#![no_std]` libraries or features.
-- For the moment, only bare-metal `thumb` and `riscv32` are supported, as well as `x86_64-unknown-linux-gnu` (with some caveats, for instance `cpuid` is modelled as reporting no optional cpu feature, so only the baseline code paths of runtime cpu feature detection, as used in [RustCrypto](https://github.com/RustCrypto/utils/tree/master/cpufeatures), are verified). This is mainly due to gaps in the architecture coverage of binsec and [unisim_archisec](https://github.com/binsec/unisim_archisec), that may resorb in the future.
+- For the moment, only bare-metal `thumb`, `riscv32` and `aarch64` targets are supported, as well as `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu` (with some caveats, for instance `cpuid` on x86_64 and `getauxval` on AArch64 Linux are modelled as reporting no optional cpu feature, so only the baseline code paths of runtime cpu feature detection, as used in [RustCrypto](https://github.com/RustCrypto/utils/tree/master/cpufeatures), are verified). This is mainly due to gaps in the architecture coverage of binsec and [unisim_archisec](https://github.com/binsec/unisim_archisec), that may resorb in the future.
 - By default, the analysis is predicated on the fact that all instructions have data-independent timing (meaning for instance that even multiplication and division instructions' timing is not dependent on the operands). binsec can also check multiplications and divisions, see `--checks` below.
 - Linux and macOS hosts are supported.
 
@@ -45,6 +45,7 @@ so that they can be passed to the functions of your library that need an RNG.
 Panics end the analysis of a path, but a panic that depends on a secret (e.g. a bounds check on a secret index) is still reported as a leak.
 
 You can change the rustc targets for which verification will be done by modifying `checkct/.cargo/config.toml`.
+For instance, AArch64 is verified with the bare-metal `aarch64-unknown-none` target by default, and you can add `aarch64-unknown-linux-gnu` to `build.target` to verify the code generated for Linux.
 The drivers are built with the nightly toolchain pinned in `checkct/rust-toolchain.toml`.
 
 At anypoint, you can add an additional verification driver (to verify another function exposed by your library, for instance) with

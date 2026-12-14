@@ -82,7 +82,7 @@ struct Abi {
     size: usize,
     return_res: &'static str,
     /// Additional script statements
-    extra: &'static str,
+    extra: String,
     isa: Option<&'static str>,
 }
 
@@ -97,7 +97,7 @@ impl Abi {
                 size: 32,
                 // binsec's `return` jumps to lr without clearing the thumb bit
                 return_res: "r0 := res\n    jump at lr & 0xfffffffe",
-                extra: "",
+                extra: String::new(),
                 isa: Some("armv7:thumb"),
             }
         } else if arch.starts_with("riscv32") {
@@ -108,7 +108,7 @@ impl Abi {
                 thumb: "",
                 size: 32,
                 return_res: "return res",
-                extra: "",
+                extra: String::new(),
                 isa: None,
             }
         } else if arch == "x86_64" {
@@ -123,16 +123,43 @@ impl Abi {
                 // binsec does not support cpuid, so model a CPU without optional features
                 // (e.g. for runtime feature detection with the cpufeatures crate).
                 extra: "DF := 0\n\
-                        replace opcode 0f a2 by\n    rax := 0\n    rbx := 0\n    rcx := 0\n    rdx := 0\nend",
+                        replace opcode 0f a2 by\n    rax := 0\n    rbx := 0\n    rcx := 0\n    rdx := 0\nend"
+                    .to_owned(),
+                isa: None,
+            }
+        } else if arch == "aarch64" {
+            Abi {
+                lr: "x30",
+                // `ret` jumps to x30 as is, and A64 instructions are 4-byte aligned
+                ret: "0xffffffff8badf00c",
+                thumb: "",
+                size: 64,
+                return_res: "return res",
+                extra: aarch64_flags_moves(),
                 isa: None,
             }
         } else {
             bail!(
-                "unsupported target `{target}`: only thumb*, riscv32* and x86_64 targets are supported \
+                "unsupported target `{target}`: only thumb*, riscv32*, x86_64 and aarch64 targets are supported \
                  (make sure that `build.target` is set in checkct/.cargo/config.toml)"
             )
         })
     }
+}
+
+/// binsec does not interpret the `mrs` and `msr` instructions that save and restore the
+/// condition flags (which LLVM emits in carry chains for instance), so define them for
+/// each general purpose register.
+fn aarch64_flags_moves() -> String {
+    (0..=30)
+        .map(|reg| {
+            format!(
+                "replace opcode {reg:02x} 42 3b d5 by\n    x{reg} := uext64 (n :: z :: c :: v :: 0<28>)\nend\n\
+                 replace opcode {reg:02x} 42 1b d5 by\n    n := x{reg}{{31}}\n    z := x{reg}{{30}}\n    \
+                 c := x{reg}{{29}}\n    v := x{reg}{{28}}\nend\n"
+            )
+        })
+        .collect()
 }
 
 /// A driver binary, built for a given target.
@@ -743,6 +770,16 @@ mod tests {
             Abi::for_target("x86_64-unknown-linux-gnu").unwrap().size,
             64
         );
+        for target in ["aarch64-unknown-none", "aarch64-unknown-linux-gnu"] {
+            let abi = Abi::for_target(target).unwrap();
+            assert_eq!((abi.lr, abi.size), ("x30", 64), "{target}");
+            // mrs x30, nzcv
+            assert!(
+                abi.extra
+                    .contains("replace opcode 1e 42 3b d5 by\n    x30 := ")
+            );
+        }
+        assert!(Abi::for_target("aarch64_be-unknown-none").is_err());
         assert!(Abi::for_target("riscv64gc-unknown-none-elf").is_err());
         assert!(Abi::for_target("target").is_err());
     }
