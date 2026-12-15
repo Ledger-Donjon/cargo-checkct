@@ -111,6 +111,17 @@ impl Abi {
                 extra: String::new(),
                 isa: None,
             }
+        } else if arch.starts_with("riscv64") {
+            Abi {
+                lr: "ra",
+                // `ret` clears the least significant bit of the return address
+                ret: "0xffffffff8badf00c",
+                thumb: "",
+                size: 64,
+                return_res: "return res",
+                extra: String::new(),
+                isa: None,
+            }
         } else if arch == "x86_64" {
             Abi {
                 lr: "@[rsp, 8]",
@@ -140,7 +151,7 @@ impl Abi {
             }
         } else {
             bail!(
-                "unsupported target `{target}`: only thumb*, riscv32*, x86_64 and aarch64 targets are supported \
+                "unsupported target `{target}`: only thumb*, riscv32*, riscv64*, x86_64 and aarch64 targets are supported \
                  (make sure that `build.target` is set in checkct/.cargo/config.toml)"
             )
         })
@@ -780,7 +791,8 @@ mod tests {
             );
         }
         assert!(Abi::for_target("aarch64_be-unknown-none").is_err());
-        assert!(Abi::for_target("riscv64gc-unknown-none-elf").is_err());
+        let abi = Abi::for_target("riscv64gc-unknown-none-elf").unwrap();
+        assert_eq!((abi.lr, abi.size), ("ra", 64));
         assert!(Abi::for_target("target").is_err());
     }
 }

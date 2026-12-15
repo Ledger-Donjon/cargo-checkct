@@ -138,6 +138,7 @@ pub fn checkct_secret_flags() {
     for target in [
         "thumbv7em-none-eabihf",
         "riscv32imac-unknown-none-elf",
+        "riscv64gc-unknown-none-elf",
         "x86_64-unknown-linux-gnu",
         "aarch64-unknown-none",
         "aarch64-unknown-linux-gnu",
