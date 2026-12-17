@@ -530,7 +530,8 @@ fn run_job(mut job: Job) -> (Report, String) {
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    for line in stdout.lines() {
+    // binsec can exit successfully and explain an unknown verdict only on stderr.
+    for line in stdout.lines().chain(stderr.lines()) {
         log.push_str(&format!("  {line}\n"));
     }
 
@@ -540,12 +541,12 @@ fn run_job(mut job: Job) -> (Report, String) {
             output.status,
             stderr.trim()
         ));
-        log.push_str(&format!("  binsec failed ({}):\n{stderr}\n", output.status));
+        log.push_str(&format!("  binsec failed ({})\n", output.status));
         return (report, log);
     }
 
     report.status = parse_status(&stdout).unwrap_or_else(|| {
-        log.push_str(&format!("  UNEXPECTED binsec output, stderr:\n{stderr}\n"));
+        log.push_str("  UNEXPECTED binsec output\n");
         Status::Unknown
     });
     report.details = stdout
@@ -743,6 +744,24 @@ mod tests {
             Some(Status::Unknown)
         );
         assert_eq!(parse_status("[sse:error] something went wrong"), None);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn log_stderr_on_success() {
+        let mut command = Command::new("sh");
+        command.args([
+            "-c",
+            "echo '[checkct:result] Program status is : unknown'; echo 'unsupported instruction' >&2",
+        ]);
+        let (report, log) = run_job(Job {
+            driver: String::new(),
+            target: String::new(),
+            entrypoint: String::new(),
+            command,
+        });
+        assert_eq!(report.status, Status::Unknown);
+        assert!(log.lines().any(|line| line == "  unsupported instruction"));
     }
 
     #[test]
